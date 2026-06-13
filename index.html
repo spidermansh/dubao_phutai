@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Ứng dụng dự báo sản lượng điện thương phẩm theo tháng - Phương pháp phân rã chuỗi thời gian nhân">
+  <title>Dự Báo Sản Lượng Điện Thương Phẩm</title>
+  <link rel="stylesheet" href="css/styles.css?v=20260613b">
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <!-- Chart.js Annotation Plugin -->
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.1.0/dist/chartjs-plugin-annotation.min.js"></script>
+  <!-- SheetJS for Excel parsing -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+
+  <!-- Loading Overlay -->
+  <div id="loading-overlay" class="loading-overlay">
+    <div class="loading-spinner"></div>
+    <div id="loading-text" class="loading-text">Đang xử lý...</div>
+  </div>
+
+  <!-- Progress Overlay (for model competition) -->
+  <div id="progress-overlay" class="progress-overlay">
+    <div class="progress-card">
+      <div class="progress-title" id="progress-title">⚙️ Đang tính toán dự báo</div>
+      <div class="progress-subtitle" id="progress-subtitle">15 mô hình × 37 thành phần</div>
+      <div class="progress-bar-track">
+        <div class="progress-bar-fill" id="progress-bar-fill"></div>
+      </div>
+      <div class="progress-text" id="progress-text">0%</div>
+      <div class="progress-detail" id="progress-detail">Đang khởi tạo...</div>
+    </div>
+  </div>
+
+  <!-- Header -->
+  <header class="header">
+    <div class="header-inner">
+      <div class="logo">
+        <div class="logo-icon">⚡</div>
+        <div>
+          <div class="logo-text">Dự Báo Sản Lượng Điện</div>
+          <div class="logo-sub">Phân rã chuỗi thời gian nhân</div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <div id="header-status" class="header-status">
+          <span class="status-dot"></span>
+          Chưa có dữ liệu
+        </div>
+        <div class="theme-toggle" id="theme-toggle" title="Chuyển đổi Dark/Light"></div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ═══════════════════════════════════════════ -->
+  <!-- SYSTEM TABS (Level 1) -->
+  <!-- ═══════════════════════════════════════════ -->
+  <nav class="system-tabs-container">
+    <div class="system-tabs">
+      <button class="system-tab-btn active" data-system="summary">
+        <span class="sys-icon">📊</span> Tổng hợp
+      </button>
+      <button class="system-tab-btn" data-system="under1m">
+        <span class="sys-icon">🔵</span> Dưới 1 triệu
+      </button>
+      <button class="system-tab-btn" data-system="over1m">
+        <span class="sys-icon">🟠</span> Trên 1 triệu
+      </button>
+    </div>
+  </nav>
+
+  <!-- Main Content -->
+  <main class="main-content">
+
+    <!-- ═══════════════════════════════════════════ -->
+    <!-- SYSTEM 1: TỔNG HỢP -->
+    <!-- ═══════════════════════════════════════════ -->
+    <div id="system-summary" class="system-panel active">
+      <div class="section-title">📊 Tổng Quan Sản Lượng Điện Thương Phẩm</div>
+      <div class="section-subtitle">Thống kê sản lượng và xu hướng theo thời gian</div>
+
+      <!-- Stats Grid -->
+      <div id="stats-grid" class="stats-grid"></div>
+
+      <!-- Main Overview Chart -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title"><span class="icon">📈</span> Biểu đồ sản lượng theo tháng</div>
+        </div>
+        <div class="chart-container" style="min-height:400px">
+          <canvas id="chart-overview"></canvas>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title"><span class="icon">📊</span> Cơ cấu sản lượng</div>
+          </div>
+          <div class="chart-container">
+            <canvas id="chart-composition"></canvas>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header" style="flex-wrap:wrap;gap:0.5rem;">
+            <div class="card-title"><span class="icon">📅</span> So sánh theo năm</div>
+            <select id="year-compare-select" style="padding:0.35rem 0.6rem;border-radius:6px;background:var(--bg-secondary);color:var(--text-primary);border:1px solid var(--border);font-size:0.8rem;min-width:180px;">
+              <option value="total">Tổng sản lượng</option>
+              <option value="under1m">Tổng dưới 1 triệu</option>
+              <option value="over1m">Tổng trên 1 triệu</option>
+            </select>
+          </div>
+          <div class="chart-container">
+            <canvas id="chart-year-compare"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Comparison: Top-down vs Bottom-up -->
+      <div class="card" style="border: 1px solid rgba(139, 92, 246, 0.3);">
+        <div class="card-header">
+          <div class="card-title"><span class="icon">⚖️</span> So sánh 2 phương pháp dự báo</div>
+        </div>
+        <div class="section-subtitle" style="margin-top: -0.5rem; font-size: 0.8rem; padding: 0 0.5rem;">
+          <strong style="color:var(--electric)">Cách 1 (Top-down)</strong>: Dự báo trực tiếp từ chuỗi tổng &nbsp;•&nbsp;
+          <strong style="color:var(--emerald)">Cách 2 (Bottom-up)</strong>: Tổng hợp dự báo từng thành phần nhỏ
+        </div>
+        <div class="table-wrapper" style="margin-top: 1rem;">
+          <table id="comparison-table">
+            <thead>
+              <tr>
+                <th>Thành phần</th>
+                <th>Cách 1: Top-down (kWh)</th>
+                <th>MAPE C1</th>
+                <th>Cách 2: Bottom-up (kWh)</th>
+                <th>MAPE C2</th>
+                <th>Chênh lệch (%)</th>
+                <th>Khuyến nghị</th>
+              </tr>
+            </thead>
+            <tbody id="comparison-table-body"></tbody>
+          </table>
+        </div>
+        <div class="chart-container" style="min-height: 320px; margin-top: 1rem;">
+          <canvas id="chart-comparison"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════ -->
+    <!-- SYSTEM 2: DƯỚI 1 TRIỆU -->
+    <!-- ═══════════════════════════════════════════ -->
+    <div id="system-under1m" class="system-panel">
+
+      <!-- Sub-system header with upload -->
+      <div class="subsystem-header">
+        <div>
+          <div class="section-title">🔵 Phân Hệ: Dưới 1 Triệu</div>
+          <div class="section-subtitle">Phân tích và dự báo theo thành phần phụ tải</div>
+        </div>
+        <div class="subsystem-actions">
+          <div id="under1m-status" class="header-status" style="font-size:0.8rem;">
+            <span class="status-dot active"></span> <span id="under1m-data-info">Sử dụng dữ liệu mặc định</span>
+          </div>
+          <button id="btn-download-under1m" class="btn btn-primary btn-sm" title="Tải biểu mẫu dưới 1 triệu">
+            📥 Tải biểu mẫu
+          </button>
+          <button id="btn-upload-under1m" class="btn btn-secondary btn-sm" title="Upload dữ liệu dưới 1 triệu">
+            📤 Cập nhật
+          </button>
+          <button id="btn-recalc-under1m" class="btn btn-recalculate btn-sm hidden" title="Tính toán lại">
+            🔄 Tính toán
+          </button>
+          <input type="file" id="file-input-under1m" class="upload-input" accept=".xlsx,.xls">
+        </div>
+      </div>
+
+      <!-- Sub-tabs -->
+      <nav class="sub-tabs-container">
+        <div class="sub-tabs">
+          <button class="sub-tab-btn active" data-system="under1m" data-subtab="overview">
+            <span class="tab-icon">📈</span>Tổng quan
+          </button>
+          <button class="sub-tab-btn" data-system="under1m" data-subtab="decomposition">
+            <span class="tab-icon">🔬</span>Phân rã
+          </button>
+          <button class="sub-tab-btn" data-system="under1m" data-subtab="forecast">
+            <span class="tab-icon">🎯</span>Dự báo
+          </button>
+          <button class="sub-tab-btn" data-system="under1m" data-subtab="evaluation">
+            <span class="tab-icon">✅</span>Đánh giá
+          </button>
+          <button class="sub-tab-btn" data-system="under1m" data-subtab="models">
+            <span class="tab-icon">🏆</span>Mô hình
+          </button>
+          <button class="sub-tab-btn" data-system="under1m" data-subtab="components">
+            <span class="tab-icon">🔌</span>Chi tiết
+          </button>
+        </div>
+      </nav>
+
+      <!-- Sub-panels -->
+      <div id="u1m-panel-overview" class="sub-panel active">
+        <div id="u1m-stats-grid" class="stats-grid"></div>
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title"><span class="icon">📈</span> Sản lượng dưới 1 triệu theo tháng</div>
+          </div>
+          <div class="chart-container" style="min-height:380px"><canvas id="u1m-chart-overview"></canvas></div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title"><span class="icon">🥧</span> Cơ cấu thành phần phụ tải</div>
+            </div>
+            <div class="chart-container" style="min-height:380px"><canvas id="u1m-chart-pie"></canvas></div>
+          </div>
+          <div class="card">
+            <div class="card-header" style="flex-wrap:wrap;gap:0.5rem;">
+              <div class="card-title"><span class="icon">📅</span> So sánh theo năm</div>
+              <select id="u1m-year-compare-select" style="padding:0.35rem 0.6rem;border-radius:6px;background:var(--bg-secondary);color:var(--text-primary);border:1px solid var(--border);font-size:0.8rem;min-width:180px;">
+                <option value="under1m">Tổng dưới 1 triệu</option>
+              </select>
+            </div>
+            <div class="chart-container"><canvas id="u1m-chart-year"></canvas></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="u1m-panel-decomposition" class="sub-panel">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title"><span class="icon">🎛️</span> Chọn thành phần phân rã</div>
+          </div>
+          <select id="u1m-decomp-select" style="width:100%;"></select>
+        </div>
+        <div id="u1m-decomp-content">
+          <!-- Time Range Filter -->
+          <div class="card" style="padding: 0.75rem 1rem;">
+            <div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap;">
+              <span style="font-size:0.85rem;color:var(--text-muted);font-weight:600;">📅 Khoảng thời gian:</span>
+              <div style="display:flex;gap:0.5rem;align-items:center;">
+                <select id="u1m-decomp-year-filter" class="filter-select">
+                  <option value="all">Tất cả</option>
+                </select>
+                <span style="color:var(--text-muted);font-size:0.8rem;">hoặc</span>
+                <input type="month" id="u1m-decomp-from" class="filter-input" title="Từ tháng">
+                <span style="color:var(--text-muted);">→</span>
+                <input type="month" id="u1m-decomp-to" class="filter-input" title="Đến tháng">
+                <button id="u1m-decomp-filter-btn" class="btn-filter">Lọc</button>
+                <button id="u1m-decomp-reset-btn" class="btn-filter-reset">↻ Reset</button>
+              </div>
+              <span id="u1m-decomp-range-info" style="font-size:0.75rem;color:var(--electric);margin-left:auto;"></span>
+            </div>
+          </div>
+          <!-- Row 1: Main decomposition chart -->
+          <div class="card">
+            <div class="card-header"><div class="card-title"><span class="icon">📈</span> Phân rã chuỗi thời gian: Y(t) = T(t) × S(t) × I(t)</div></div>
+            <div class="chart-container" style="min-height:420px"><canvas id="u1m-chart-decomp"></canvas></div>
+          </div>
+          <!-- Row 2: Trend + Irregular -->
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header"><div class="card-title"><span class="icon">📐</span> Xu hướng (Trend) — Dữ liệu đã loại mùa vụ</div></div>
+              <div class="chart-container" style="min-height:300px"><canvas id="u1m-chart-trend"></canvas></div>
+            </div>
+            <div class="card">
+              <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;">
+                <div class="card-title"><span class="icon">🎲</span> Thành phần ngẫu nhiên (Irregular)</div>
+                <div class="toggle-group" id="u1m-irregular-mode">
+                  <button class="toggle-btn active" data-mode="ratio">Tỉ lệ I(t)</button>
+                  <button class="toggle-btn" data-mode="kwh">kWh</button>
+                </div>
+              </div>
+              <div class="chart-container" style="min-height:300px"><canvas id="u1m-chart-irregular"></canvas></div>
+            </div>
+          </div>
+          <!-- Row 3: Seasonal + Trend Info -->
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header"><div class="card-title"><span class="icon">🌊</span> Chỉ số mùa vụ (Seasonal Indices)</div></div>
+              <div class="chart-container" style="min-height:280px"><canvas id="u1m-chart-seasonal"></canvas></div>
+              <div class="divider"></div>
+              <div id="u1m-seasonal-grid" class="seasonal-grid"></div>
+            </div>
+            <div class="card">
+              <div class="card-header"><div class="card-title"><span class="icon">🏆</span> So sánh mô hình xu hướng</div></div>
+              <div id="u1m-trend-info" class="table-wrapper"></div>
+            </div>
+          </div>
+          <!-- Row 4: Full decomposition data table -->
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title"><span class="icon">📋</span> Bảng chi tiết phân rã chuỗi thời gian</div>
+              <span style="font-size:0.78rem;color:var(--text-muted)">Y = T × S × I</span>
+            </div>
+            <div class="table-search">
+              <input type="text" id="u1m-decomp-table-search" placeholder="🔍 Tìm kiếm tháng...">
+            </div>
+            <div class="forecast-table-container table-wrapper" style="max-height:500px;overflow-y:auto;">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Tháng</th>
+                    <th>Y(t) Gốc</th>
+                    <th>CMA (TB động)</th>
+                    <th>S/I Ratio</th>
+                    <th>S(t) Mùa vụ</th>
+                    <th>D(t) Đã loại MV</th>
+                    <th>T(t) Xu hướng</th>
+                    <th>I(t) Ngẫu nhiên</th>
+                    <th>SL mùa vụ (Y-CMA)</th>
+                  </tr>
+                </thead>
+                <tbody id="u1m-decomp-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="u1m-panel-forecast" class="sub-panel">
+        <div id="u1m-forecast-highlights"></div>
+        <div class="card">
+          <div class="card-header"><div class="card-title"><span class="icon">📈</span> Biểu đồ dự báo — Dưới 1 triệu</div></div>
+          <div class="chart-container" style="min-height:380px"><canvas id="u1m-chart-forecast"></canvas></div>
+        </div>
+        <!-- Comparison: Top-down vs Bottom-up -->
+        <div class="card" style="border: 1px solid rgba(139, 92, 246, 0.3);">
+          <div class="card-header">
+            <div class="card-title"><span class="icon">⚖️</span> So sánh 2 phương pháp dự báo</div>
+          </div>
+          <div class="section-subtitle" style="margin-top: -0.5rem; font-size: 0.8rem; padding: 0 0.5rem;">
+            <strong style="color:var(--electric)">Cách 1 (Top-down)</strong>: Dự báo trực tiếp từ chuỗi tổng &nbsp;•&nbsp;
+            <strong style="color:var(--emerald)">Cách 2 (Bottom-up)</strong>: Tổng hợp dự báo từng thành phần nhỏ
+          </div>
+          <div class="table-wrapper" style="margin-top: 1rem;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Thành phần</th>
+                  <th>Cách 1: Top-down (kWh)</th>
+                  <th>MAPE C1</th>
+                  <th>Cách 2: Bottom-up (kWh)</th>
+                  <th>MAPE C2</th>
+                  <th>Chênh lệch (%)</th>
+                  <th>Khuyến nghị</th>
+                </tr>
+              </thead>
+              <tbody id="u1m-comparison-table-body"></tbody>
+            </table>
+          </div>
+          <div class="chart-container" style="min-height: 320px; margin-top: 1rem;">
+            <canvas id="u1m-chart-comparison"></canvas>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header"><div class="card-title"><span class="icon">📋</span> Chi tiết dự báo theo thành phần</div></div>
+          <div class="forecast-table-container table-wrapper">
+            <table>
+              <thead><tr>
+                <th>Thành phần</th><th>Dự báo (kWh)</th><th>Giá trị gần nhất</th><th>MAPE</th><th>Phương pháp</th>
+              </tr></thead>
+              <tbody id="u1m-forecast-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div id="u1m-panel-evaluation" class="sub-panel">
+        <div id="u1m-eval-metrics"></div>
+        <div class="card">
+          <div class="card-header"><div class="card-title"><span class="icon">📈</span> Backtest: Dưới 1 triệu</div></div>
+          <div class="chart-container" style="min-height:380px"><canvas id="u1m-chart-backtest"></canvas></div>
+        </div>
+        <div class="card">
+          <div class="card-header"><div class="card-title"><span class="icon">📊</span> Phân bổ sai số</div></div>
+          <div class="chart-container" style="min-height:300px"><canvas id="u1m-chart-error"></canvas></div>
+        </div>
+        <div class="card">
+          <div class="card-header"><div class="card-title"><span class="icon">📋</span> Chi tiết Backtesting</div></div>
+          <div class="table-wrapper">
+            <table>
+              <thead><tr>
+                <th>Tháng</th><th>Thực tế (kWh)</th><th>Dự báo (kWh)</th><th>Sai số tuyệt đối</th><th>Sai số (%)</th>
+              </tr></thead>
+              <tbody id="u1m-backtest-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div id="u1m-panel-models" class="sub-panel">
+        <div class="card" style="border: 1px solid rgba(245, 158, 11, 0.3);">
+          <div class="card-header">
+            <div class="card-title"><span class="icon">🏆</span> Bảng xếp hạng 15 mô hình dự báo</div>
+            <select id="u1m-model-component-select" style="padding:0.35rem 0.6rem;border-radius:6px;background:var(--bg-secondary);color:var(--text-primary);border:1px solid var(--border);font-size:0.8rem;min-width:200px;">
+              <option value="under1m">Tổng dưới 1 triệu</option>
+            </select>
+          </div>
+          <div class="table-search">
+            <input type="text" id="u1m-model-search" placeholder="🔍 Tìm kiếm mô hình...">
+          </div>
+          <div class="forecast-table-container table-wrapper" style="max-height:600px;">
+            <table>
+              <thead><tr>
+                <th>Rank</th>
+                <th class="sortable" data-sort="name">Mô hình</th>
+                <th class="sortable" data-sort="mape">MAPE (%)</th>
+                <th class="sortable" data-sort="rmse">RMSE</th>
+                <th class="sortable" data-sort="smape">SMAPE (%)</th>
+                <th class="sortable" data-sort="score">Điểm tổng hợp</th>
+                <th>Dự báo (kWh)</th>
+              </tr></thead>
+              <tbody id="u1m-model-ranking-body"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header"><div class="card-title"><span class="icon">📊</span> So sánh MAPE các mô hình</div></div>
+            <div class="chart-container" style="min-height:350px"><canvas id="u1m-chart-model-compare"></canvas></div>
+          </div>
+          <div class="card">
+            <div class="card-header"><div class="card-title"><span class="icon">🎯</span> Khoảng tin cậy dự báo</div></div>
+            <div id="u1m-confidence-info" style="padding:1rem;">
+              <p style="color:var(--text-muted);text-align:center;">Chọn thành phần để xem khoảng tin cậy</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="u1m-panel-components" class="sub-panel">
+        <div style="display: grid; grid-template-columns: 350px 1fr; gap: 1.5rem; align-items: start;">
+          <div class="card" style="max-height: 80vh; overflow-y: auto; position: sticky; top: 140px;">
+            <div class="card-header"><div class="card-title"><span class="icon">📋</span> Danh sách</div></div>
+            <div id="u1m-component-list"></div>
+          </div>
+          <div id="u1m-component-detail">
+            <div class="card"><p style="color:var(--text-muted);text-align:center;padding:2rem;">Chọn thành phần từ danh sách</p></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════ -->
+    <!-- SYSTEM 3: TRÊN 1 TRIỆU -->
+    <!-- ═══════════════════════════════════════════ -->
+    <div id="system-over1m" class="system-panel">
+
+      <!-- Sub-system header with upload -->
+      <div class="subsystem-header">
+        <div>
+          <div class="section-title">🟠 Phân Hệ: Trên 1 Triệu</div>
+          <div class="section-subtitle">Phân tích và dự báo theo từng khách hàng lớn</div>
+        </div>
+        <div class="subsystem-actions">
+          <div id="over1m-status" class="header-status" style="font-size:0.8rem;">
+            <span class="status-dot active"></span> <span id="over1m-data-info">7 khách hàng — dữ liệu mặc định</span>
+          </div>
+          <button id="btn-download-over1m" class="btn btn-primary btn-sm" title="Tải biểu mẫu trên 1 triệu">
+            📥 Tải biểu mẫu
+          </button>
+          <button id="btn-upload-over1m" class="btn btn-secondary btn-sm" title="Upload dữ liệu trên 1 triệu">
+            📤 Cập nhật
+          </button>
+          <button id="btn-recalc-over1m" class="btn btn-recalculate btn-sm hidden" title="Tính toán lại">
+            🔄 Tính toán
+          </button>
+          <input type="file" id="file-input-over1m" class="upload-input" accept=".xlsx,.xls">
+        </div>
+      </div>
+
+      <!-- Sub-tabs -->
+      <nav class="sub-tabs-container">
+        <div class="sub-tabs">
+          <button class="sub-tab-btn active" data-system="over1m" data-subtab="overview">
+            <span class="tab-icon">📈</span>Tổng quan
+          </button>
+          <button class="sub-tab-btn" data-system="over1m" data-subtab="decomposition">
+            <span class="tab-icon">🔬</span>Phân rã
+          </button>
+          <button class="sub-tab-btn" data-system="over1m" data-subtab="forecast">
+            <span class="tab-icon">🎯</span>Dự báo
+          </button>
+          <button class="sub-tab-btn" data-system="over1m" data-subtab="evaluation">
+            <span class="tab-icon">✅</span>Đánh giá
+          </button>
+          <button class="sub-tab-btn" data-system="over1m" data-subtab="models">
+            <span class="tab-icon">🏆</span>Mô hình
+          </button>
+          <button class="sub-tab-btn" data-system="over1m" data-subtab="components">
+            <span class="tab-icon">👤</span>Chi tiết KH
+          </button>
+        </div>
+      </nav>
+
+      <!-- Sub-panels -->
+      <div id="o1m-panel-overview" class="sub-panel active">
+        <div id="o1m-stats-grid" class="stats-grid"></div>
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title"><span class="icon">📈</span> Sản lượng trên 1 triệu theo tháng</div>
+          </div>
+          <div class="chart-container" style="min-height:380px"><canvas id="o1m-chart-overview"></canvas></div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title"><span class="icon">🥧</span> Cơ cấu khách hàng</div>
+            </div>
+            <div class="chart-container" style="min-height:380px"><canvas id="o1m-chart-pie"></canvas></div>
+          </div>
+          <div class="card">
+            <div class="card-header" style="flex-wrap:wrap;gap:0.5rem;">
+              <div class="card-title"><span class="icon">📅</span> So sánh theo năm</div>
+              <select id="o1m-year-compare-select" style="padding:0.35rem 0.6rem;border-radius:6px;background:var(--bg-secondary);color:var(--text-primary);border:1px solid var(--border);font-size:0.8rem;min-width:180px;">
+                <option value="over1m">Tổng trên 1 triệu</option>
+              </select>
+            </div>
+            <div class="chart-container"><canvas id="o1m-chart-year"></canvas></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="o1m-panel-decomposition" class="sub-panel">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title"><span class="icon">🎛️</span> Chọn khách hàng phân rã</div>
+          </div>
+          <select id="o1m-decomp-select" style="width:100%;"></select>
+        </div>
+        <div id="o1m-decomp-content">
+          <!-- Time Range Filter -->
+          <div class="card" style="padding: 0.75rem 1rem;">
+            <div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap;">
+              <span style="font-size:0.85rem;color:var(--text-muted);font-weight:600;">📅 Khoảng thời gian:</span>
+              <div style="display:flex;gap:0.5rem;align-items:center;">
+                <select id="o1m-decomp-year-filter" class="filter-select">
+                  <option value="all">Tất cả</option>
+                </select>
+                <span style="color:var(--text-muted);font-size:0.8rem;">hoặc</span>
+                <input type="month" id="o1m-decomp-from" class="filter-input" title="Từ tháng">
+                <span style="color:var(--text-muted);">→</span>
+                <input type="month" id="o1m-decomp-to" class="filter-input" title="Đến tháng">
+                <button id="o1m-decomp-filter-btn" class="btn-filter">Lọc</button>
+                <button id="o1m-decomp-reset-btn" class="btn-filter-reset">↻ Reset</button>
+              </div>
+              <span id="o1m-decomp-range-info" style="font-size:0.75rem;color:var(--electric);margin-left:auto;"></span>
+            </div>
+          </div>
+          <!-- Row 1: Main decomposition chart -->
+          <div class="card">
+            <div class="card-header"><div class="card-title"><span class="icon">📈</span> Phân rã chuỗi thời gian: Y(t) = T(t) × S(t) × I(t)</div></div>
+            <div class="chart-container" style="min-height:420px"><canvas id="o1m-chart-decomp"></canvas></div>
+          </div>
+          <!-- Row 2: Trend + Irregular -->
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header"><div class="card-title"><span class="icon">📐</span> Xu hướng (Trend) — Dữ liệu đã loại mùa vụ</div></div>
+              <div class="chart-container" style="min-height:300px"><canvas id="o1m-chart-trend"></canvas></div>
+            </div>
+            <div class="card">
+              <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;">
+                <div class="card-title"><span class="icon">🎲</span> Thành phần ngẫu nhiên (Irregular)</div>
+                <div class="toggle-group" id="o1m-irregular-mode">
+                  <button class="toggle-btn active" data-mode="ratio">Tỉ lệ I(t)</button>
+                  <button class="toggle-btn" data-mode="kwh">kWh</button>
+                </div>
+              </div>
+              <div class="chart-container" style="min-height:300px"><canvas id="o1m-chart-irregular"></canvas></div>
+            </div>
+          </div>
+          <!-- Row 3: Seasonal + Trend Info -->
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header"><div class="card-title"><span class="icon">🌊</span> Chỉ số mùa vụ (Seasonal Indices)</div></div>
+              <div class="chart-container" style="min-height:280px"><canvas id="o1m-chart-seasonal"></canvas></div>
+              <div class="divider"></div>
+              <div id="o1m-seasonal-grid" class="seasonal-grid"></div>
+            </div>
+            <div class="card">
+              <div class="card-header"><div class="card-title"><span class="icon">🏆</span> So sánh mô hình xu hướng</div></div>
+              <div id="o1m-trend-info" class="table-wrapper"></div>
+            </div>
+          </div>
+          <!-- Row 4: Full decomposition data table -->
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title"><span class="icon">📋</span> Bảng chi tiết phân rã chuỗi thời gian</div>
+              <span style="font-size:0.78rem;color:var(--text-muted)">Y = T × S × I</span>
+            </div>
+            <div class="table-search">
+              <input type="text" id="o1m-decomp-table-search" placeholder="🔍 Tìm kiếm tháng...">
+            </div>
+            <div class="forecast-table-container table-wrapper" style="max-height:500px;overflow-y:auto;">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Tháng</th>
+                    <th>Y(t) Gốc</th>
+                    <th>CMA (TB động)</th>
+                    <th>S/I Ratio</th>
+                    <th>S(t) Mùa vụ</th>
+                    <th>D(t) Đã loại MV</th>
+                    <th>T(t) Xu hướng</th>
+                    <th>I(t) Ngẫu nhiên</th>
+                    <th>SL mùa vụ (Y-CMA)</th>
+                  </tr>
+                </thead>
+                <tbody id="o1m-decomp-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="o1m-panel-forecast" class="sub-panel">
+        <div id="o1m-forecast-highlights"></div>
+        <div class="card">
+          <div class="card-header"><div class="card-title"><span class="icon">📈</span> Biểu đồ dự báo — Trên 1 triệu</div></div>
+          <div class="chart-container" style="min-height:380px"><canvas id="o1m-chart-forecast"></canvas></div>
+        </div>
+        <!-- Comparison: Top-down vs Bottom-up -->
+        <div class="card" style="border: 1px solid rgba(139, 92, 246, 0.3);">
+          <div class="card-header">
+            <div class="card-title"><span class="icon">⚖️</span> So sánh 2 phương pháp dự báo</div>
+          </div>
+          <div class="section-subtitle" style="margin-top: -0.5rem; font-size: 0.8rem; padding: 0 0.5rem;">
+            <strong style="color:var(--electric)">Cách 1 (Top-down)</strong>: Dự báo trực tiếp từ chuỗi tổng &nbsp;•&nbsp;
+            <strong style="color:var(--emerald)">Cách 2 (Bottom-up)</strong>: Tổng hợp dự báo từng khách hàng
+          </div>
+          <div class="table-wrapper" style="margin-top: 1rem;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Thành phần</th>
+                  <th>Cách 1: Top-down (kWh)</th>
+                  <th>MAPE C1</th>
+                  <th>Cách 2: Bottom-up (kWh)</th>
+                  <th>MAPE C2</th>
+                  <th>Chênh lệch (%)</th>
+                  <th>Khuyến nghị</th>
+                </tr>
+              </thead>
+              <tbody id="o1m-comparison-table-body"></tbody>
+            </table>
+          </div>
+          <div class="chart-container" style="min-height: 320px; margin-top: 1rem;">
+            <canvas id="o1m-chart-comparison"></canvas>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header"><div class="card-title"><span class="icon">📋</span> Chi tiết dự báo theo khách hàng</div></div>
+          <div class="forecast-table-container table-wrapper">
+            <table>
+              <thead><tr>
+                <th>Khách hàng</th><th>Dự báo (kWh)</th><th>Giá trị gần nhất</th><th>MAPE</th><th>Phương pháp</th>
+              </tr></thead>
+              <tbody id="o1m-forecast-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div id="o1m-panel-evaluation" class="sub-panel">
+        <div id="o1m-eval-metrics"></div>
+        <div class="card">
+          <div class="card-header"><div class="card-title"><span class="icon">📈</span> Backtest: Trên 1 triệu</div></div>
+          <div class="chart-container" style="min-height:380px"><canvas id="o1m-chart-backtest"></canvas></div>
+        </div>
+        <div class="card">
+          <div class="card-header"><div class="card-title"><span class="icon">📊</span> Phân bổ sai số</div></div>
+          <div class="chart-container" style="min-height:300px"><canvas id="o1m-chart-error"></canvas></div>
+        </div>
+        <div class="card">
+          <div class="card-header"><div class="card-title"><span class="icon">📋</span> Chi tiết Backtesting</div></div>
+          <div class="table-wrapper">
+            <table>
+              <thead><tr>
+                <th>Tháng</th><th>Thực tế (kWh)</th><th>Dự báo (kWh)</th><th>Sai số tuyệt đối</th><th>Sai số (%)</th>
+              </tr></thead>
+              <tbody id="o1m-backtest-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div id="o1m-panel-models" class="sub-panel">
+        <div class="card" style="border: 1px solid rgba(245, 158, 11, 0.3);">
+          <div class="card-header">
+            <div class="card-title"><span class="icon">🏆</span> Bảng xếp hạng 15 mô hình dự báo</div>
+            <select id="o1m-model-component-select" style="padding:0.35rem 0.6rem;border-radius:6px;background:var(--bg-secondary);color:var(--text-primary);border:1px solid var(--border);font-size:0.8rem;min-width:200px;">
+              <option value="over1m">Tổng trên 1 triệu</option>
+            </select>
+          </div>
+          <div class="table-search">
+            <input type="text" id="o1m-model-search" placeholder="🔍 Tìm kiếm mô hình...">
+          </div>
+          <div class="forecast-table-container table-wrapper" style="max-height:600px;">
+            <table>
+              <thead><tr>
+                <th>Rank</th>
+                <th class="sortable" data-sort="name">Mô hình</th>
+                <th class="sortable" data-sort="mape">MAPE (%)</th>
+                <th class="sortable" data-sort="rmse">RMSE</th>
+                <th class="sortable" data-sort="smape">SMAPE (%)</th>
+                <th class="sortable" data-sort="score">Điểm tổng hợp</th>
+                <th>Dự báo (kWh)</th>
+              </tr></thead>
+              <tbody id="o1m-model-ranking-body"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header"><div class="card-title"><span class="icon">📊</span> So sánh MAPE các mô hình</div></div>
+            <div class="chart-container" style="min-height:350px"><canvas id="o1m-chart-model-compare"></canvas></div>
+          </div>
+          <div class="card">
+            <div class="card-header"><div class="card-title"><span class="icon">🎯</span> Khoảng tin cậy dự báo</div></div>
+            <div id="o1m-confidence-info" style="padding:1rem;">
+              <p style="color:var(--text-muted);text-align:center;">Chọn khách hàng để xem khoảng tin cậy</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="o1m-panel-components" class="sub-panel">
+        <div style="display: grid; grid-template-columns: 350px 1fr; gap: 1.5rem; align-items: start;">
+          <div class="card" style="max-height: 80vh; overflow-y: auto; position: sticky; top: 140px;">
+            <div class="card-header"><div class="card-title"><span class="icon">👤</span> Danh sách KH</div></div>
+            <div id="o1m-component-list"></div>
+          </div>
+          <div id="o1m-component-detail">
+            <div class="card"><p style="color:var(--text-muted);text-align:center;padding:2rem;">Chọn khách hàng từ danh sách</p></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- Scripts (order matters) -->
+  <script src="js/default-data.js?v=20260613d"></script>
+  <script src="js/default-data-over1m.js?v=20260613d"></script>
+  <script src="js/decomposition.js?v=20260613d"></script>
+  <script src="js/forecaster.js?v=20260613d"></script>
+  <script src="js/data-parser.js?v=20260613d"></script>
+  <script src="js/charts.js?v=20260613d"></script>
+  <script src="js/app.js?v=20260613d"></script>
+
+</body>
+</html>
